@@ -11,3 +11,5 @@ src/tmp*
 *.exe
 ANSWER*.md
 PLAN.md
+# PT backup directory
+.pt/

@@ -109,4 +109,30 @@ impl DiskInfo {
             collected_at: chrono::Local::now(),
         })
     }
+
+    /// Filter entries to only show those containing the specified paths
+    pub fn filter_by_mounts(&mut self, mounts: &[String]) {
+        if mounts.is_empty() {
+            return;
+        }
+
+        self.entries.retain(|entry| {
+            let mount_str = entry.mount_point.display().to_string().to_lowercase();
+            mounts.iter().any(|m| {
+                let m = m.to_lowercase();
+                mount_str == m || m.starts_with(&mount_str) || mount_str.starts_with(&m)
+            })
+        });
+
+        // Recalculate total after filtering
+        self.total = if self.entries.len() > 1 {
+            Some(DiskTotal {
+                total: self.entries.iter().map(|e| e.total).sum(),
+                used: self.entries.iter().map(|e| e.used).sum(),
+                available: self.entries.iter().map(|e| e.available).sum(),
+            })
+        } else {
+            None
+        };
+    }
 }

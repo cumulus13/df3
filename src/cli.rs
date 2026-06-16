@@ -13,7 +13,7 @@ use clap::{Parser, ValueEnum};
     about = "Advanced disk free utility - modern alternative to df command",
     long_about = "A modern, fast, and feature-rich disk usage viewer with multiple output formats and real-time monitoring capabilities.",
     author = "Hadi Cahyadi <cumulus13@gmail.com>",
-    after_help = "Examples:\n  df\n  df -h\n  df -h /home\n  df --output json\n  df --watch 5",
+    after_help = "Examples:\n  df\n  df -H\n  df /home\n  df --output json\n  df --watch 5\n  df -H -t ext4\n  df --sort percent -r\n\nConfig file locations:\n  Windows: %APPDATA%\\df3\\config.toml\n  Linux/macOS: ~/.config/df3/config.toml",
     display_order = 1
 )]
 pub struct Cli {
@@ -68,6 +68,10 @@ pub struct Cli {
     /// Watch mode - refresh every N seconds
     #[arg(short = 'w', long, default_value_t = 0)]
     pub watch: u64,
+
+    /// Use custom config file
+    #[arg(short = 'c', long)]
+    pub config: Option<String>,
 
     /// Show version information
     #[arg(short = 'V', long)]

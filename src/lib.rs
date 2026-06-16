@@ -5,6 +5,7 @@
 // License: MIT
 
 pub mod cli;
+pub mod config;
 pub mod disk;
 pub mod error;
 pub mod output;
@@ -12,7 +13,7 @@ pub mod utils;
 
 use anyhow::Result;
 use cli::Cli;
-use output::OutputFormat;
+use config::Config;
 
 pub async fn run(cli: Cli) -> Result<()> {
     if cli.version {
@@ -20,7 +21,10 @@ pub async fn run(cli: Cli) -> Result<()> {
         return Ok(());
     }
 
-    let disk_info = disk::DiskInfo::collect(
+    // Load configuration
+    let config = Config::load(cli.config.as_deref())?;
+
+    let mut disk_info = disk::DiskInfo::collect(
         cli.human_readable,
         cli.local_only,
         cli.all,
@@ -29,11 +33,14 @@ pub async fn run(cli: Cli) -> Result<()> {
         cli.block_size,
     )?;
 
+    // Filter by mount points if specified
+    disk_info.filter_by_mounts(&cli.mounts);
+
     match cli.output {
-        OutputFormat::Table => output::display_table(&disk_info, &cli),
-        OutputFormat::Json => output::display_json(&disk_info)?,
-        OutputFormat::Csv => output::display_csv(&disk_info)?,
-        OutputFormat::Inodes => output::display_inodes(&disk_info, &cli),
+        cli::OutputFormat::Table => output::display_table(&disk_info, &cli, &config),
+        cli::OutputFormat::Json => output::display_json(&disk_info)?,
+        cli::OutputFormat::Csv => output::display_csv(&disk_info)?,
+        cli::OutputFormat::Inodes => output::display_inodes(&disk_info, &cli, &config),
     }
 
     if cli.watch > 0 {
@@ -45,6 +52,7 @@ pub async fn run(cli: Cli) -> Result<()> {
             cli.fs_type,
             cli.exclude_type,
             cli.block_size,
+            config,
         )
         .await?;
     }

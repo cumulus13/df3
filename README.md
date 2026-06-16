@@ -2,8 +2,8 @@
 
 [![Crates.io](https://img.shields.io/crates/v/df3.svg)](https://crates.io/crates/df3)
 [![Documentation](https://docs.rs/df3/badge.svg)](https://docs.rs/df3)
-[![CI](https://github.com/cumulus13/df2/workflows/CI/badge.svg)](https://github.com/cumulus13/df2/actions)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/cumulus13/df2#license)
+[![CI](https://github.com/cumulus13/df3/workflows/CI/badge.svg)](https://github.com/cumulus13/df3/actions)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/cumulus13/df3#license)
 
 A modern, cross-platform disk usage viewer with multiple output formats, real-time monitoring, and advanced filtering capabilities.
 
@@ -29,8 +29,8 @@ cargo install df3
 ### From source
 
 ```bash
-git clone https://github.com/cumulus13/df2
-cd df2
+git clone https://github.com/cumulus13/df3
+cd df3
 cargo install --path .
 ```
 
@@ -139,11 +139,16 @@ Licensed under either of:
 
 at your option.
 
-## Author
+## 👤 Author
+        
+[Hadi Cahyadi](mailto:cumulus13@gmail.com)
+    
 
-**Hadi Cahyadi**
-- Email: cumulus13@gmail.com
-- GitHub: [@cumulus13](https://github.com/cumulus13)
+[![Buy Me a Coffee](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/cumulus13)
+
+[![Donate via Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/cumulus13)
+ 
+[Support me on Patreon](https://www.patreon.com/cumulus13)
 
 ## Acknowledgments
 

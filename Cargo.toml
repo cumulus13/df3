@@ -1,11 +1,11 @@
 [package]
 name = "df3"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Advanced disk free utility - modern alternative to df command"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/cumulus13/df2"
-homepage = "https://github.com/cumulus13/df2"
+repository = "https://github.com/cumulus13/df3"
+homepage = "https://github.com/cumulus13/df3"
 documentation = "https://docs.rs/df3"
 readme = "README.md"
 keywords = ["disk", "filesystem", "df", "cli", "system"]

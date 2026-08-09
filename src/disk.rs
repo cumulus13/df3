@@ -1,138 +1,155 @@
-// File: src\disk.rs
-// Author: Hadi Cahyadi <cumulus13@gmail.com>
-// Date: 2026-06-16
-// Description:
-// License: MIT
+//! Cross-platform disk / filesystem enumeration.
+//!
+//! Supported natively:
+//! - Linux & Android: `/proc/mounts` + `statvfs(2)`
+//! - macOS / iOS: `getfsstat(2)`
+//! - Windows: `GetLogicalDrives` + `GetDiskFreeSpaceExW` + `GetVolumeInformationW`
+//! - Other Unix (*BSD, illumos, ...): falls back to parsing system `df -Pk`
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
-use sysinfo::Disks;
+use crate::error::Result;
+use serde::Serialize;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[path = "platform/linux.rs"]
+mod platform;
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[path = "platform/macos.rs"]
+mod platform;
+
+#[cfg(windows)]
+#[path = "platform/windows.rs"]
+mod platform;
+
+#[cfg(all(
+    unix,
+    not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "ios"))
+))]
+#[path = "platform/fallback_unix.rs"]
+mod platform;
+
+/// One row of `df3` output: a single mounted filesystem.
+#[derive(Debug, Clone, Serialize)]
 pub struct DiskInfo {
-    pub entries: Vec<DiskEntry>,
-    pub total: Option<DiskTotal>,
-    pub collected_at: chrono::DateTime<chrono::Local>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DiskEntry {
-    pub filesystem: String,
-    pub disk_type: String,
+    /// Source device / share, e.g. `/dev/sda1`, `C:`, `tmpfs`.
+    pub device: String,
+    /// Mount point / drive path.
+    pub mount_point: String,
+    /// Filesystem type, e.g. `ext4`, `apfs`, `ntfs`.
+    pub fs_type: String,
+    /// Total capacity in bytes.
     pub total: u64,
+    /// Used space in bytes.
     pub used: u64,
+    /// Space available to an unprivileged user, in bytes (may be less than
+    /// `total - used` due to reserved blocks).
     pub available: u64,
-    pub percent: f64,
-    pub mount_point: PathBuf,
-    pub is_removable: bool,
-    pub block_size: u64,
-    pub inodes_total: Option<u64>,
-    pub inodes_used: Option<u64>,
-    pub inodes_free: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DiskTotal {
-    pub total: u64,
-    pub used: u64,
-    pub available: u64,
+    /// Total inodes, if the platform reports them (0 if unknown/unsupported).
+    pub inodes_total: u64,
+    /// Used inodes.
+    pub inodes_used: u64,
+    /// Available inodes.
+    pub inodes_available: u64,
+    /// Whether this looks like a removable / mobile storage volume.
+    pub removable: bool,
 }
 
 impl DiskInfo {
-    pub fn collect(
-        _human_readable: bool,
-        _local_only: bool,
-        _all: bool,
-        _fs_types: &[String],
-        _exclude_types: &[String],
-        block_size: u64,
-    ) -> Result<Self> {
-        let disks = Disks::new_with_refreshed_list();
-        let mut entries = Vec::new();
-
-        for disk in &disks {
-            let mount_point = disk.mount_point().to_path_buf();
-            let fs_type = disk.file_system().to_string_lossy().to_string();
-
-            // Apply basic filters
-            if !_all && fs_type.is_empty() {
-                continue;
-            }
-
-            if !_fs_types.is_empty() && !_fs_types.contains(&fs_type) {
-                continue;
-            }
-
-            if !_exclude_types.is_empty() && _exclude_types.contains(&fs_type) {
-                continue;
-            }
-
-            let total = disk.total_space();
-            let available = disk.available_space();
-            let used = total.saturating_sub(available);
-            let percent = if total > 0 {
-                (used as f64 / total as f64) * 100.0
-            } else {
-                0.0
-            };
-
-            entries.push(DiskEntry {
-                filesystem: disk.name().to_string_lossy().to_string(),
-                disk_type: fs_type,
-                total,
-                used,
-                available,
-                percent,
-                mount_point,
-                is_removable: disk.is_removable(),
-                block_size,
-                inodes_total: None,
-                inodes_used: None,
-                inodes_free: None,
-            });
-        }
-
-        let total = if entries.len() > 1 {
-            Some(DiskTotal {
-                total: entries.iter().map(|e| e.total).sum(),
-                used: entries.iter().map(|e| e.used).sum(),
-                available: entries.iter().map(|e| e.available).sum(),
-            })
+    /// Percentage of space used, `0.0..=100.0`. Mirrors classic `df`
+    /// semantics: based on `used / (used + available)`, not `used / total`,
+    /// so reserved superuser blocks don't make a fresh disk read >0%.
+    pub fn percent_used(&self) -> f64 {
+        let denom = self.used + self.available;
+        if denom == 0 {
+            0.0
         } else {
-            None
-        };
-
-        Ok(DiskInfo {
-            entries,
-            total,
-            collected_at: chrono::Local::now(),
-        })
+            (self.used as f64 / denom as f64) * 100.0
+        }
     }
 
-    /// Filter entries to only show those containing the specified paths
-    pub fn filter_by_mounts(&mut self, mounts: &[String]) {
-        if mounts.is_empty() {
-            return;
+    /// Percentage of inodes used, `0.0..=100.0`, or `0.0` if the platform
+    /// doesn't report inode counts.
+    pub fn inode_percent_used(&self) -> f64 {
+        let denom = self.inodes_used + self.inodes_available;
+        if denom == 0 {
+            0.0
+        } else {
+            (self.inodes_used as f64 / denom as f64) * 100.0
         }
+    }
 
-        self.entries.retain(|entry| {
-            let mount_str = entry.mount_point.display().to_string().to_lowercase();
-            mounts.iter().any(|m| {
-                let m = m.to_lowercase();
-                mount_str == m || m.starts_with(&mount_str) || mount_str.starts_with(&m)
-            })
+    /// `true` if the platform gave us usable inode counts.
+    pub fn has_inode_info(&self) -> bool {
+        self.inodes_total > 0
+    }
+}
+
+/// Options controlling which filesystems are returned.
+#[derive(Debug, Clone, Default)]
+pub struct ListOptions {
+    /// Include pseudo/zero-size filesystems (proc, sysfs, cgroup, ...).
+    pub all: bool,
+    /// Only include these filesystem types (empty = no filter).
+    pub include_types: Vec<String>,
+    /// Exclude these filesystem types.
+    pub exclude_types: Vec<String>,
+    /// Only include these specific paths/mount points (empty = no filter).
+    pub only_paths: Vec<String>,
+}
+
+/// Enumerate all mounted filesystems on the current platform.
+pub fn list_disks(opts: &ListOptions) -> Result<Vec<DiskInfo>> {
+    let mut disks = platform::raw_list()?;
+
+    if !opts.all {
+        disks.retain(|d| d.total > 0);
+    }
+    if !opts.include_types.is_empty() {
+        disks.retain(|d| {
+            opts.include_types
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case(&d.fs_type))
         });
-
-        // Recalculate total after filtering
-        self.total = if self.entries.len() > 1 {
-            Some(DiskTotal {
-                total: self.entries.iter().map(|e| e.total).sum(),
-                used: self.entries.iter().map(|e| e.used).sum(),
-                available: self.entries.iter().map(|e| e.available).sum(),
-            })
-        } else {
-            None
-        };
     }
+    if !opts.exclude_types.is_empty() {
+        disks.retain(|d| {
+            !opts
+                .exclude_types
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case(&d.fs_type))
+        });
+    }
+    if !opts.only_paths.is_empty() {
+        disks.retain(|d| {
+            opts.only_paths
+                .iter()
+                .any(|p| p == &d.mount_point || p == &d.device)
+        });
+    }
+
+    disks.sort_by(|a, b| a.mount_point.cmp(&b.mount_point));
+    Ok(disks)
+}
+
+/// Look up the filesystem that contains `path` (like `df /some/file`),
+/// by finding the mounted filesystem with the longest matching prefix.
+pub fn disk_for_path(path: &str, opts: &ListOptions) -> Result<Option<DiskInfo>> {
+    let mut all_opts = opts.clone();
+    all_opts.only_paths.clear();
+    all_opts.all = true;
+    let disks = list_disks(&all_opts)?;
+
+    let canon = std::fs::canonicalize(path)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| path.replace('\\', "/"));
+
+    let best = disks
+        .into_iter()
+        .filter(|d| {
+            let mp = d.mount_point.replace('\\', "/");
+            canon == mp || canon.starts_with(&format!("{}/", mp.trim_end_matches('/'))) || mp == "/"
+        })
+        .max_by_key(|d| d.mount_point.len());
+
+    Ok(best)
 }

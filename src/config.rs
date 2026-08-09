@@ -1,227 +1,182 @@
-// File: src\config.rs
-// Author: Hadi Cahyadi <cumulus13@gmail.com>
-// Date: 2026-06-16
-// Description:
-// License: MIT
+//! Config file support.
+//!
+//! df3 reads an optional TOML config file for default color thresholds,
+//! header color, and custom emoji, with an optional per-platform override
+//! block. CLI flags always win over the config file.
+//!
+//! Search order (first match wins), unless `--config <path>` is given:
+//! 1. `$DF3_CONFIG` environment variable
+//! 2. `./df3.toml` (current directory)
+//! 3. the OS user-config directory: `df3/config.toml`
+//!    - Linux/Android: `$XDG_CONFIG_HOME/df3/config.toml` or `~/.config/df3/config.toml`
+//!    - macOS: `~/Library/Application Support/df3/config.toml`
+//!    - Windows: `%APPDATA%\df3\config.toml`
+//!
+//! ```toml
+//! # df3.toml
+//! [colors]
+//! thresholds = ["50=#00FFFF", "85=#FF00FF", "95=#FF0000"]
+//! header_color = "#00AFFF"
+//!
+//! [emoji]
+//! enabled = true
+//! [emoji.icons]
+//! root = "🐧"
+//! network = "☁️"
+//! [emoji.severity]
+//! critical = "💀"
+//!
+//! [display]
+//! bar_width = 24
+//!
+//! # Overrides applied only when running on that OS (merged over the
+//! # sections above). Keys: linux, android, macos, ios, windows,
+//! # freebsd, openbsd, netbsd, dragonfly.
+//! [platform.android]
+//! [platform.android.emoji.icons]
+//! root = "🤖"
+//! [platform.android.colors]
+//! thresholds = ["40=#00FF00", "80=#FFFF00", "95=#FF0000"]
+//!
+//! [platform.windows]
+//! [platform.windows.colors]
+//! header_color = "#0078D4"
+//! ```
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use crate::error::{Df3Error, Result};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Config {
-    pub colors: ColorConfig,
-    pub display: DisplayConfig,
-    pub defaults: DefaultConfig,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Deserialize, Default, Clone)]
 pub struct ColorConfig {
-    /// Header text color
-    #[serde(default = "default_header_color")]
-    pub header_color: String,
-
-    /// Border color
-    #[serde(default = "default_border_color")]
-    pub border_color: String,
-
-    /// Filesystem name color
-    #[serde(default = "default_fs_color")]
-    pub filesystem_color: String,
-
-    /// High usage color (above 90%)
-    #[serde(default = "default_high_usage_color")]
-    pub high_usage_color: String,
-
-    /// Warning usage color (75-90%)
-    #[serde(default = "default_warning_usage_color")]
-    pub warning_usage_color: String,
-
-    /// Normal usage color (below 75%)
-    #[serde(default = "default_normal_usage_color")]
-    pub normal_usage_color: String,
-
-    /// Available space color
-    #[serde(default = "default_avail_color")]
-    pub avail_color: String,
-
-    /// Mount point color
-    #[serde(default = "default_mount_color")]
-    pub mount_color: String,
-
-    /// Timestamp color
-    #[serde(default = "default_timestamp_color")]
-    pub timestamp_color: String,
+    #[serde(default)]
+    pub thresholds: Vec<String>,
+    #[serde(default)]
+    pub header_color: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Deserialize, Default, Clone)]
+pub struct EmojiConfig {
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub icons: HashMap<String, String>,
+    #[serde(default)]
+    pub severity: HashMap<String, String>,
+}
+
+#[derive(Debug, Deserialize, Default, Clone)]
 pub struct DisplayConfig {
-    /// Show filesystem type column
-    #[serde(default = "default_true")]
-    pub show_type: bool,
-
-    /// Show inode information by default
-    #[serde(default = "default_false")]
-    pub show_inodes: bool,
-
-    /// Default block size
-    #[serde(default = "default_block_size")]
-    pub default_block_size: u64,
-
-    /// Table style: modern, sharp, rounded, psql, markdown, ascii
-    #[serde(default = "default_table_style")]
-    pub table_style: String,
-
-    /// Compact mode (no borders between rows)
-    #[serde(default = "default_false")]
-    pub compact: bool,
+    #[serde(default)]
+    pub bar_width: Option<usize>,
+    #[serde(default)]
+    pub no_bar: Option<bool>,
+    #[serde(default)]
+    pub no_color: Option<bool>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DefaultConfig {
-    /// Default human readable
-    #[serde(default = "default_true")]
-    pub human_readable: bool,
-
-    /// Default local only
-    #[serde(default = "default_false")]
-    pub local_only: bool,
-
-    /// Default filesystem types to show
-    #[serde(default = "default_empty_vec")]
-    pub fs_types: Vec<String>,
-
-    /// Default filesystem types to exclude
-    #[serde(default = "default_exclude_types")]
-    pub exclude_types: Vec<String>,
+#[derive(Debug, Deserialize, Default, Clone)]
+pub struct PlatformOverride {
+    #[serde(default)]
+    pub colors: Option<ColorConfig>,
+    #[serde(default)]
+    pub emoji: Option<EmojiConfig>,
+    #[serde(default)]
+    pub display: Option<DisplayConfig>,
 }
 
-fn default_header_color() -> String {
-    "#00FFFF".to_string()
-}
-fn default_border_color() -> String {
-    "#808080".to_string()
-}
-fn default_fs_color() -> String {
-    "#FFFFFF".to_string()
-}
-fn default_high_usage_color() -> String {
-    "#FF0000".to_string()
-}
-fn default_warning_usage_color() -> String {
-    "#FFFF00".to_string()
-}
-fn default_normal_usage_color() -> String {
-    "#00FF00".to_string()
-}
-fn default_avail_color() -> String {
-    "#00FF00".to_string()
-}
-fn default_mount_color() -> String {
-    "#00FFFF".to_string()
-}
-fn default_timestamp_color() -> String {
-    "#808080".to_string()
-}
-fn default_true() -> bool {
-    true
-}
-fn default_false() -> bool {
-    false
-}
-fn default_block_size() -> u64 {
-    1024
-}
-fn default_table_style() -> String {
-    "modern".to_string()
-}
-fn default_empty_vec() -> Vec<String> {
-    vec![]
-}
-fn default_exclude_types() -> Vec<String> {
-    vec![
-        "tmpfs".to_string(),
-        "devtmpfs".to_string(),
-        "squashfs".to_string(),
-    ]
+#[derive(Debug, Deserialize, Default, Clone)]
+pub struct Config {
+    #[serde(default)]
+    pub colors: ColorConfig,
+    #[serde(default)]
+    pub emoji: EmojiConfig,
+    #[serde(default)]
+    pub display: DisplayConfig,
+    #[serde(default)]
+    pub platform: HashMap<String, PlatformOverride>,
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Config {
-            colors: ColorConfig {
-                header_color: default_header_color(),
-                border_color: default_border_color(),
-                filesystem_color: default_fs_color(),
-                high_usage_color: default_high_usage_color(),
-                warning_usage_color: default_warning_usage_color(),
-                normal_usage_color: default_normal_usage_color(),
-                avail_color: default_avail_color(),
-                mount_color: default_mount_color(),
-                timestamp_color: default_timestamp_color(),
-            },
-            display: DisplayConfig {
-                show_type: true,
-                show_inodes: false,
-                default_block_size: 1024,
-                table_style: "modern".to_string(),
-                compact: false,
-            },
-            defaults: DefaultConfig {
-                human_readable: true,
-                local_only: false,
-                fs_types: vec![],
-                exclude_types: default_exclude_types(),
-            },
-        }
-    }
+/// The current platform's config-file key, e.g. `"linux"`, `"android"`,
+/// `"macos"`, `"windows"`.
+pub fn current_platform_key() -> &'static str {
+    // target_os already returns exactly these strings for the platforms
+    // df3 supports, so no translation table is needed.
+    std::env::consts::OS
 }
 
 impl Config {
-    pub fn load(config_path: Option<&str>) -> Result<Config> {
-        if let Some(path) = config_path {
-            let content = std::fs::read_to_string(path)?;
-            return Ok(toml::from_str(&content)?);
-        }
+    /// Load from `path` if given, otherwise search the default locations.
+    /// Returns `Ok(None)` (not an error) when no config file is found.
+    pub fn load(explicit_path: Option<&str>) -> Result<Option<Config>> {
+        let path = match explicit_path {
+            Some(p) => Some(PathBuf::from(p)),
+            None => find_default_config(),
+        };
+        let Some(path) = path else { return Ok(None) };
 
-        // Try default locations
-        if let Some(config_path) = get_default_config_path() {
-            if config_path.exists() {
-                let content = std::fs::read_to_string(&config_path)?;
-                return Ok(toml::from_str(&content)?);
+        let text = std::fs::read_to_string(&path).map_err(Df3Error::Io)?;
+        let mut cfg: Config = toml::from_str(&text)
+            .map_err(|e| Df3Error::Config(format!("{}: {e}", path.display())))?;
+
+        // Fold the matching platform override into the base config.
+        if let Some(over) = cfg.platform.remove(current_platform_key()) {
+            if let Some(c) = over.colors {
+                if !c.thresholds.is_empty() {
+                    cfg.colors.thresholds = c.thresholds;
+                }
+                if c.header_color.is_some() {
+                    cfg.colors.header_color = c.header_color;
+                }
+            }
+            if let Some(e) = over.emoji {
+                if e.enabled.is_some() {
+                    cfg.emoji.enabled = e.enabled;
+                }
+                for (k, v) in e.icons {
+                    cfg.emoji.icons.insert(k, v);
+                }
+                for (k, v) in e.severity {
+                    cfg.emoji.severity.insert(k, v);
+                }
+            }
+            if let Some(d) = over.display {
+                if d.bar_width.is_some() {
+                    cfg.display.bar_width = d.bar_width;
+                }
+                if d.no_bar.is_some() {
+                    cfg.display.no_bar = d.no_bar;
+                }
+                if d.no_color.is_some() {
+                    cfg.display.no_color = d.no_color;
+                }
             }
         }
 
-        Ok(Config::default())
-    }
-
-    pub fn generate_default_config() -> Result<()> {
-        if let Some(config_path) = get_default_config_path() {
-            if let Some(parent) = config_path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let config = Config::default();
-            let toml_string = toml::to_string_pretty(&config)?;
-            std::fs::write(&config_path, toml_string)?;
-            println!("Default config created at: {}", config_path.display());
-        }
-        Ok(())
+        Ok(Some(cfg))
     }
 }
 
-fn get_default_config_path() -> Option<PathBuf> {
-    if cfg!(target_os = "windows") {
-        std::env::var("APPDATA")
-            .ok()
-            .map(|p| PathBuf::from(p).join("df3").join("config.toml"))
-    } else if cfg!(target_os = "macos") {
-        dirs::home_dir().map(|p| {
-            p.join("Library")
-                .join("Application Support")
-                .join("df3")
-                .join("config.toml")
-        })
-    } else {
-        dirs::home_dir().map(|p| p.join(".config").join("df3").join("config.toml"))
+fn find_default_config() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("DF3_CONFIG") {
+        let p = PathBuf::from(p);
+        if p.is_file() {
+            return Some(p);
+        }
     }
+
+    let cwd_candidate = Path::new("df3.toml");
+    if cwd_candidate.is_file() {
+        return Some(cwd_candidate.to_path_buf());
+    }
+
+    if let Some(dir) = dirs::config_dir() {
+        let candidate = dir.join("df3").join("config.toml");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    None
 }

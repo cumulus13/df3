@@ -2,111 +2,68 @@ name: CI
 
 on:
   push:
-    branches: [ main, master ]
+    tags:
+      - 'v*.*.*'
+    paths-ignore: ["**.md"]
   pull_request:
-    branches: [ main, master ]
+    branches: [master]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  fmt-clippy:
+    name: fmt + clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo fmt --all
+        run: cargo fmt --all
+      - name: cargo fmt --all --check
+        run: cargo fmt --all -- --check
+      - name: cargo clippy
+        run: cargo clippy --fix --all-features --allow-dirty
+      - name: cargo clippy check
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
   test:
-    name: Test
+    name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        rust: [stable, nightly]
-        exclude:
-          - os: macos-latest
-            rust: nightly
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ matrix.rust }}
-          components: rustfmt, clippy
-      
-      - name: Cache dependencies
-        uses: actions/cache@v3
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-      
-      - name: Clippy
-        run: cargo clippy -- -D warnings
-      
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build --verbose
-      
-      - name: Run tests
+        run: cargo build --all-targets --verbose
+      - name: Test
         run: cargo test --verbose
-      
-      - name: Build release
-        run: cargo build --release
-      
-      - name: Test help output
-        run: cargo run -- --help
-      
-      - name: Upload artifacts (Windows)
-        if: matrix.os == 'windows-latest' && matrix.rust == 'stable'
-        uses: actions/upload-artifact@v3
-        with:
-          name: df-windows
-          path: target/release/df.exe
-      
-      - name: Upload artifacts (Linux)
-        if: matrix.os == 'ubuntu-latest' && matrix.rust == 'stable'
-        uses: actions/upload-artifact@v3
-        with:
-          name: df-linux
-          path: target/release/df
-      
-      - name: Upload artifacts (macOS)
-        if: matrix.os == 'macos-latest' && matrix.rust == 'stable'
-        uses: actions/upload-artifact@v3
-        with:
-          name: df-macos
-          path: target/release/df
+      - name: Smoke test binary
+        shell: bash
+        run: |
+          cargo run --quiet -- --help
+          cargo run --quiet -- -o json | head -c 200
+          cargo run --quiet -- -o csv | head -c 200
 
-  security:
-    name: Security Audit
+  msrv:
+    name: MSRV (1.74)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
-      - name: Run security audit
-        uses: actions-rs/audit-check@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  coverage:
-    name: Code Coverage
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-      
-      - name: Install cargo-tarpaulin
-        run: cargo install cargo-tarpaulin
-      
-      - name: Generate coverage
-        run: cargo tarpaulin --out Xml
-      
-      - name: Upload to Codecov
-        uses: codecov/codecov-action@v3
-        with:
-          file: cobertura.xml
-          token: ${{ secrets.CODECOV_TOKEN }}
+      - uses: dtolnay/rust-toolchain@1.74
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --all-targets

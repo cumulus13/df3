@@ -1,72 +1,138 @@
 name: Release
 
+# Build and publish df3 binaries for every platform on tag push (v*),
+# or on demand via workflow_dispatch for testing the matrix without
+# cutting a release.
 on:
   push:
-    tags:
-      - 'v*.*.*'
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
+  BIN_NAME: df3
+
+permissions:
+  contents: write
 
 jobs:
-  create-release:
-    name: Create Release
-    runs-on: ubuntu-latest
-    outputs:
-      upload_url: ${{ steps.create_release.outputs.upload_url }}
-    steps:
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ github.ref }}
-          release_name: Release ${{ github.ref }}
-          draft: false
-          prerelease: false
-
-  build-and-upload:
-    name: Build and Upload
-    needs: create-release
+  # ---------------------------------------------------------------------
+  # Native + cross builds. `taiki-e/upload-rust-binary-action` builds with
+  # plain `cargo` when the target matches the runner's host, and
+  # transparently falls back to `cross` (Docker-based cross compilation)
+  # for everything else — which is how the Android and musl/aarch64/armv7
+  # Linux targets below get built on an ordinary ubuntu-latest runner.
+  # ---------------------------------------------------------------------
+  build:
+    name: build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            artifact_name: df
-            asset_name: df-linux-amd64
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            artifact_name: df.exe
-            asset_name: df-windows-amd64.exe
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact_name: df
-            asset_name: df-macos-amd64
-    
+          # ---------------- Linux (glibc + musl, multi-arch) ----------------
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: armv7-unknown-linux-gnueabihf
+            os: ubuntu-latest
+          - target: i686-unknown-linux-gnu
+            os: ubuntu-latest
+
+          # ---------------- Android (phones, tablets, Termux, Chromebooks) --
+          - target: aarch64-linux-android
+            os: ubuntu-latest
+          - target: armv7-linux-androideabi
+            os: ubuntu-latest
+          - target: i686-linux-android
+            os: ubuntu-latest
+          - target: x86_64-linux-android
+            os: ubuntu-latest
+
+          # ---------------- macOS (Intel + Apple Silicon) --------------------
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+
+          # ---------------- Windows (x86_64, i686, ARM64) --------------------
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: i686-pc-windows-msvc
+            os: windows-latest
+          - target: aarch64-pc-windows-msvc
+            os: windows-latest
+
     steps:
       - uses: actions/checkout@v4
-      
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          target: ${{ matrix.target }}
-      
-      - name: Build release
-        run: cargo build --release --target ${{ matrix.target }}
-      
-      - name: Upload Release Asset
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ needs.create-release.outputs.upload_url }}
-          asset_path: target/${{ matrix.target }}/release/${{ matrix.artifact_name }}
-          asset_name: ${{ matrix.asset_name }}
-          asset_content_type: application/octet-stream
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build & upload (${{ matrix.target }})
+        uses: taiki-e/upload-rust-binary-action@v1
+        with:
+          bin: ${{ env.BIN_NAME }}
+          target: ${{ matrix.target }}
+          archive: $bin-$tag-$target
+          checksum: sha256
+          include: LICENSE,README.md
+          token: ${{ secrets.GITHUB_TOKEN }}
+        # Only actually publish to a Release on a real tag push; on
+        # workflow_dispatch this still builds every target so the matrix
+        # can be validated without cutting a release.
+        if: startsWith(github.ref, 'refs/tags/')
+
+      - name: Build only (workflow_dispatch dry run)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          if command -v cross >/dev/null 2>&1; then
+            cross build --release --locked --target ${{ matrix.target }}
+          else
+            cargo build --release --locked --target ${{ matrix.target }}
+          fi
+        shell: bash
+
+  # ---------------------------------------------------------------------
+  # Best-effort *BSD builds via `cross`'s community Docker images. These
+  # are published separately since they're less battle-tested than the
+  # matrix above; df3 also builds fine from source on any BSD via the
+  # generic Unix fallback backend (see src/platform/fallback_unix.rs).
+  # ---------------------------------------------------------------------
+  build-bsd:
+    name: build (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-unknown-freebsd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - uses: taiki-e/upload-rust-binary-action@v1
+        with:
+          bin: ${{ env.BIN_NAME }}
+          target: ${{ matrix.target }}
+          archive: $bin-$tag-$target
+          checksum: sha256
+          include: LICENSE,README.md
+          token: ${{ secrets.GITHUB_TOKEN }}
+        if: startsWith(github.ref, 'refs/tags/')
   publish-cargo:
     name: Publish to crates.io
     runs-on: ubuntu-latest

@@ -1,143 +1,209 @@
-# df3 - Advanced Disk Free Utility
+# df3
 
-[![Crates.io](https://img.shields.io/crates/v/df3.svg)](https://crates.io/crates/df3)
-[![Documentation](https://docs.rs/df3/badge.svg)](https://docs.rs/df3)
-[![CI](https://github.com/cumulus13/df3/workflows/CI/badge.svg)](https://github.com/cumulus13/df3/actions)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/cumulus13/df3#license)
+A modern, cross-platform, color- and emoji-aware replacement for the classic
+Unix `df` — usable as a CLI or as a Rust library.
 
-A modern, cross-platform disk usage viewer with multiple output formats, real-time monitoring, and advanced filtering capabilities.
+## Highlights
 
-## Features
+- **Cross-platform**: native backends for Linux, Android (incl. Termux),
+  macOS, and Windows; a pragmatic `df -Pk`-parsing fallback for every other
+  Unix (FreeBSD, OpenBSD, NetBSD, DragonFly, illumos, ...).
+- **True color**: usage bars and percentages are colored on a smooth
+  gradient you fully control via hex codes like `#00FFFF`.
+- **Emoji-aware**: filesystem type / mount point get an icon (🏠 home, 🖥️
+  root, 📱 removable/mobile storage, 🌐 network, 💿 optical, ⚡ tmpfs, ...),
+  and severity glyphs (✅🟡⚠️⛔🚨) are available for scripting.
+- **Multiple output formats**: rich table, plain (script-friendly) table,
+  JSON, CSV.
+- **Inode reporting**, filesystem type filtering (`-t`/`-x`), custom sort,
+  arbitrary block sizes, path-to-filesystem resolution (`df3 /some/file`).
+- **Library-first**: the CLI is a thin wrapper around the `df3` crate, so
+  you can embed disk reporting in your own tools.
 
-- 🚀 **Fast and efficient** - Written in Rust for maximum performance
-- 🎨 **Multiple output formats** - Table, JSON, CSV, and more
-- 📊 **Real-time monitoring** - Watch mode with configurable refresh interval
-- 🔍 **Advanced filtering** - Filter by filesystem type, mount point, and more
-- 💻 **Cross-platform** - Works on Linux, macOS, and Windows
-- 🎯 **Human-readable output** - Smart size formatting
-- 📈 **Progress indicators** - Visual feedback for long operations
-- 🔧 **Highly configurable** - Extensive CLI options
-
-## Installation
-
-### From crates.io
-
-```bash
-cargo install df3
-```
+## Install
 
 ### From source
 
 ```bash
-git clone https://github.com/cumulus13/df3
-cd df3
-cargo install --path .
+cargo install --path . --locked
 ```
 
-## Quick Start
+### Prebuilt binaries
+
+Prebuilt binaries for Linux (glibc/musl, x86_64/aarch64/armv7), macOS
+(x86_64/aarch64), Windows (x86_64/aarch64/i686), Android
+(aarch64/armv7/i686/x86_64), and FreeBSD are published on the
+[Releases](../../releases) page for every tagged version.
+
+On Android/Termux:
 
 ```bash
-# Basic usage
-df
+pkg install termux-tools
+# download the aarch64-linux-android build from Releases, then:
+chmod +x df3
+./df3
+```
 
-# Human-readable output
-df -H
+## Config file (per-platform color & emoji)
 
-# JSON output
-df --output json
+df3 reads an optional TOML config for default color thresholds, header
+color, and custom emoji — with a `[platform.*]` block that overrides those
+defaults only when running on that OS. CLI flags always win over the
+config file, and the config file always wins over the built-in defaults.
 
-# Watch mode (refresh every 5 seconds)
-df --watch 5
+Search order (first match wins), unless `--config <path>` is given:
 
-# Show only specific filesystem types
-df -t ext4 -t xfs
+1. `$DF3_CONFIG` environment variable
+2. `./df3.toml` (current directory)
+3. the OS user-config directory: `df3/config.toml`
+   - Linux/Android: `~/.config/df3/config.toml`
+   - macOS: `~/Library/Application Support/df3/config.toml`
+   - Windows: `%APPDATA%\df3\config.toml`
 
-# Exclude filesystem types
-df -x tmpfs -x devtmpfs
+Use `--no-config` to ignore all of the above. See
+[`df3.example.toml`](df3.example.toml) for a full example, including a
+per-platform block:
 
-# Sort by usage percentage
-df -S percent -r
+```toml
+[colors]
+thresholds = ["50=#00FFFF", "85=#FF00FF", "95=#FF0000"]
+header_color = "#00AFFF"
 
-# Show total with inode information
-df --total -i
+[emoji]
+enabled = true
+[emoji.icons]
+root = "🐧"
+[emoji.severity]
+critical = "💀"
+
+[display]
+bar_width = 24
+
+# Only applied when df3 runs on Android — overrides the sections above.
+[platform.android]
+[platform.android.emoji.icons]
+root = "🤖"
+[platform.android.colors]
+thresholds = ["40=#00FF00", "70=#FFFF00", "90=#FF0000"]
+
+[platform.windows]
+[platform.windows.colors]
+header_color = "#0078D4"
 ```
 
 ## Usage
 
-```
-Advanced disk free utility - modern alternative to df command
-
-Usage: df [OPTIONS] [MOUNTS]...
-
-Arguments:
-  [MOUNTS]...  Mount point(s) to show
-
-Options:
-  -H, --human-readable          Show human readable sizes
-  -l, --local                   Limit listing to local file systems
-  -a, --all                     Include dummy file systems
-  -i, --inodes                  Show inode information
-  -o, --output <OUTPUT>         Output format [default: table] [possible values: table, json, csv, inodes]
-  -B, --block-size <BLOCK_SIZE> Block size [default: 1024]
-  -t, --type <FS_TYPE>         Filesystem type to show
-  -x, --exclude-type <FS_TYPE> Filesystem type to exclude
-  -S, --sort <SORT_FIELD>      Sort by field [possible values: filesystem, size, used, avail, percent, mount]
-  -r, --reverse                 Reverse sort order
-      --total                   Show total row
-  -s, --sync                   Display sync progress
-  -w, --watch <SECONDS>        Watch mode - refresh every N seconds
-  -V, --version                Print version
-  -h, --help                   Print help
+```text
+df3 [OPTIONS] [PATHS]...
 ```
 
-## Examples
-
-### Basic Usage
 ```bash
-$ df -H
-Filesystem      Size   Used  Avail Use% Mounted on
-/dev/sda1       256G   180G    76G  70% /
-/dev/sdb1       512G   320G   192G  63% /data
+# Show all real filesystems
+df3
+
+# Include pseudo filesystems (proc, sysfs, tmpfs, cgroup, ...)
+df3 -a
+
+# Show a specific path's filesystem
+df3 /home
+
+# Filesystem type column, SI units, sorted by usage descending
+df3 -T --si -s percent -r
+
+# Inode usage
+df3 -i
+
+# Custom color thresholds (percent=#RRGGBB), repeatable
+df3 --threshold 50=#00FFFF --threshold 85=#FF00FF --threshold 95=#FF0000
+
+# Script-friendly output
+df3 -o plain
+df3 -o json
+df3 -o csv
+
+# Disable color / emoji explicitly (also auto-disabled for non-TTY / NO_COLOR)
+df3 --no-color --no-emoji
 ```
 
-### JSON Output
+### All options
+
+Run `df3 --help` for the full, current list of flags — it's always
+authoritative. Highlights:
+
+| Flag | Description |
+|---|---|
+| `-a, --all` | include pseudo/zero-size filesystems |
+| `-b, --bytes` | raw byte sizes |
+| `-B, --block-size <SIZE>` | e.g. `-B 1M` |
+| `--si` | power-of-1000 units instead of binary |
+| `-i, --inodes` | report inode usage instead of block usage |
+| `-T, --print-type` | show the filesystem type column |
+| `-t/-x <TYPE>` | include/exclude filesystem types (repeatable) |
+| `-o, --output <table\|plain\|json\|csv>` | output format |
+| `-s, --sort <field>` / `-r` | sort field / reverse |
+| `--threshold PERCENT=#RRGGBB` | custom color gradient stop (repeatable) |
+| `--header-color #RRGGBB` | header/border color |
+| `--no-color` / `--color` | disable / force color |
+| `--no-emoji` | disable icons |
+| `--no-bar` / `--bar-width <N>` | usage bar column |
+| `--config <PATH>` | load settings from a specific TOML config file |
+| `--no-config` | ignore any config file |
+
+## As a library
+
+```rust
+use df3::disk::{list_disks, ListOptions};
+
+fn main() -> df3::Result<()> {
+    let disks = list_disks(&ListOptions::default())?;
+    for d in disks {
+        println!(
+            "{:<20} {:>6.1}% used ({} / {})",
+            d.mount_point,
+            d.percent_used(),
+            df3::format::human_size(d.used, df3::format::SizeUnit::Binary),
+            df3::format::human_size(d.total, df3::format::SizeUnit::Binary),
+        );
+    }
+    Ok(())
+}
+```
+
+## Platform notes
+
+| Platform | Backend |
+|---|---|
+| Linux | `/proc/mounts` + `statvfs(2)` |
+| Android (incl. Termux) | same as Linux — Android is Linux-kernel + bionic libc |
+| macOS / iOS | `getfsstat(2)` (single syscall for mount table + usage) |
+| Windows | `GetLogicalDrives` + `GetDiskFreeSpaceExW` + `GetVolumeInformationW` |
+| Other Unix (BSD, illumos, ...) | fallback: parses system `df -Pk` |
+
+Percentage-used follows classic `df` semantics: `used / (used + available)`,
+not `used / total`, so filesystems with reserved superuser blocks don't
+read a nonzero percentage on a fresh volume.
+
+## Building
+
 ```bash
-$ df --output json
-[
-  {
-    "filesystem": "/dev/sda1",
-    "size": 274877906944,
-    "used": 193273528320,
-    "available": 81604378624,
-    "percent": 70.3,
-    "mount_point": "/"
-  }
-]
+cargo build --release
+cargo test
 ```
 
-### Watch Mode
+Cross-compiling (e.g. for Android or musl targets) is easiest with
+[`cross`](https://github.com/cross-rs/cross):
+
 ```bash
-$ df --watch 2
+cargo install cross --git https://github.com/cross-rs/cross
+cross build --release --target aarch64-linux-android
 ```
 
-## Configuration
-
-df3 can be configured via a config file at:
-- Linux/macOS: `~/.config/df3/config.toml`
-- Windows: `%APPDATA%\df3\config.toml`
-
-## Contributing
-
-Contributions are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+See `.github/workflows/release.yml` for the full build matrix used to
+produce official release binaries.
 
 ## License
 
-Licensed under either of:
-
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or http://www.apache.org/licenses/LICENSE-2.0)
-- MIT license ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
-
-at your option.
+MIT © Hadi Cahyadi <cumulus13@gmail.com>
 
 ## 👤 Author
         
@@ -149,8 +215,3 @@ at your option.
 [![Donate via Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/cumulus13)
  
 [Support me on Patreon](https://www.patreon.com/cumulus13)
-
-## Acknowledgments
-
-- Inspired by the Unix/Linux `df` command
-- Built with ❤️ using Rust

@@ -1,115 +1,133 @@
-// File: src\cli.rs
-// Author: Hadi Cahyadi <cumulus13@gmail.com>
-// Date: 2026-06-16
-// Description:
-// License: MIT
+//! Command-line argument definitions.
 
 use clap::{Parser, ValueEnum};
+use clap_color_help::defaut_styles;
 
-#[derive(Parser, Debug)]
+/// df3 - a modern, cross-platform, color- and emoji-aware `df`.
+#[derive(Debug, Parser)]
 #[command(
-    name = "df",
-    version,
-    about = "Advanced disk free utility - modern alternative to df command",
-    long_about = "A modern, fast, and feature-rich disk usage viewer with multiple output formats and real-time monitoring capabilities.",
+    name = "df3",
     author = "Hadi Cahyadi <cumulus13@gmail.com>",
-    after_help = "Examples:\n  df\n  df -H\n  df /home\n  df --output json\n  df --watch 5\n  df -H -t ext4\n  df --sort percent -r\n\nConfig file locations:\n  Windows: %APPDATA%\\df3\\config.toml\n  Linux/macOS: ~/.config/df3/config.toml",
-    display_order = 1
+    version,
+    about = "A modern, cross-platform, color- and emoji-aware replacement for `df`",
+    long_about = None,
+    styles = defaut_styles()
 )]
 pub struct Cli {
-    /// Show human readable sizes (e.g., 1K 234M 2G)
-    #[arg(short = 'H', long, default_value_t = true)]
-    pub human_readable: bool,
+    /// Specific paths or mount points to report on (default: all filesystems).
+    pub paths: Vec<String>,
 
-    /// Limit listing to local file systems
-    #[arg(short = 'l', long)]
-    pub local_only: bool,
-
-    /// Include dummy file systems
-    #[arg(short = 'a', long)]
+    /// Include pseudo/zero-size filesystems (proc, sysfs, cgroup, tmpfs, ...).
+    #[arg(short = 'a', long = "all")]
     pub all: bool,
 
-    /// Show inode information instead of block usage
-    #[arg(short = 'i', long)]
+    /// Print sizes in human-readable binary units (KiB, MiB, GiB, ...). Default on for TTYs.
+    #[arg(short = 'H', long = "human-readable")]
+    pub human_readable: bool,
+
+    /// Print sizes in SI (power-of-1000) units (KB, MB, GB, ...).
+    #[arg(long = "si")]
+    pub si: bool,
+
+    /// Print sizes in raw bytes (overrides --human-readable/--si).
+    #[arg(short = 'b', long = "bytes")]
+    pub bytes: bool,
+
+    /// Scale sizes by the given block size, e.g. `-B 1M`.
+    #[arg(short = 'B', long = "block-size", value_name = "SIZE")]
+    pub block_size: Option<String>,
+
+    /// Show inode usage instead of block usage.
+    #[arg(short = 'i', long = "inodes")]
     pub inodes: bool,
 
-    /// Output format
-    #[arg(short = 'o', long, value_enum, default_value_t = OutputFormat::Table)]
+    /// Print the filesystem type column.
+    #[arg(short = 'T', long = "print-type")]
+    pub print_type: bool,
+
+    /// Only include these filesystem types (repeatable).
+    #[arg(short = 't', long = "type", value_name = "TYPE")]
+    pub include_types: Vec<String>,
+
+    /// Exclude these filesystem types (repeatable).
+    #[arg(short = 'x', long = "exclude-type", value_name = "TYPE")]
+    pub exclude_types: Vec<String>,
+
+    /// Output format.
+    #[arg(short = 'o', long = "output", value_enum, default_value_t = OutputFormat::Table)]
     pub output: OutputFormat,
 
-    /// Block size (e.g., 1024, 4096)
-    #[arg(short = 'B', long, default_value_t = 1024)]
-    pub block_size: u64,
+    /// Sort rows by this field.
+    #[arg(short = 's', long = "sort", value_enum, default_value_t = SortField::Mount)]
+    pub sort: SortField,
 
-    /// Filesystem type to show (can be specified multiple times)
-    #[arg(short = 't', long = "type")]
-    pub fs_type: Vec<String>,
-
-    /// Filesystem type to exclude (can be specified multiple times)
-    #[arg(short = 'x', long = "exclude-type")]
-    pub exclude_type: Vec<String>,
-
-    /// Sort by field: size, used, avail, percent, mount
-    #[arg(short = 'S', long, value_enum)]
-    pub sort: Option<SortField>,
-
-    /// Reverse sort order
-    #[arg(short = 'r', long)]
+    /// Reverse the sort order.
+    #[arg(short = 'r', long = "reverse")]
     pub reverse: bool,
 
-    /// Total row at the end
-    #[arg(long)]
-    pub total: bool,
+    /// Disable colored output.
+    #[arg(long = "no-color")]
+    pub no_color: bool,
 
-    /// Display sync progress
-    #[arg(short = 's', long)]
-    pub sync: bool,
+    /// Force colored output even when not a TTY / NO_COLOR is set.
+    #[arg(long = "color")]
+    pub force_color: bool,
 
-    /// Watch mode - refresh every N seconds
-    #[arg(short = 'w', long, default_value_t = 0)]
-    pub watch: u64,
+    /// Disable emoji icons.
+    #[arg(long = "no-emoji")]
+    pub no_emoji: bool,
 
-    /// Use custom config file
-    #[arg(short = 'c', long)]
+    /// Disable the usage bar column.
+    #[arg(long = "no-bar")]
+    pub no_bar: bool,
+
+    /// Width in cells of the usage bar column.
+    #[arg(long = "bar-width", default_value_t = 20)]
+    pub bar_width: usize,
+
+    /// Custom usage-percentage color thresholds, e.g. `--threshold 90=#FF0000`.
+    /// May be repeated; unspecified percentages interpolate between the
+    /// nearest thresholds. Accepts hex like `#00FFFF` or `00FFFF`.
+    #[arg(long = "threshold", value_name = "PERCENT=#RRGGBB")]
+    pub thresholds: Vec<df3::color::Threshold>,
+
+    /// Header/border color as a hex code, e.g. `#00FFFF`.
+    #[arg(long = "header-color", value_name = "#RRGGBB")]
+    pub header_color: Option<df3::color::Rgb>,
+
+    /// Total table width; defaults to detected terminal width.
+    #[arg(long = "width")]
+    pub width: Option<usize>,
+
+    /// Load settings (color thresholds, header color, custom emoji) from
+    /// this TOML config file instead of searching the default locations.
+    #[arg(long = "config", value_name = "PATH")]
     pub config: Option<String>,
 
-    /// Show version information
-    #[arg(short = 'V', long)]
-    pub version: bool,
-
-    /// Mount point(s) to show
-    #[arg()]
-    pub mounts: Vec<String>,
+    /// Ignore any config file (env var, ./df3.toml, or user config dir).
+    #[arg(long = "no-config")]
+    pub no_config: bool,
 }
 
-#[derive(ValueEnum, Clone, Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
-    /// Standard table output
+    /// Rich colored table (default for terminals).
     Table,
-    /// JSON output
+    /// Plain, script-friendly table (no color/emoji/borders).
+    Plain,
+    /// JSON array of objects.
     Json,
-    /// CSV output
+    /// CSV.
     Csv,
-    /// Inode information
-    Inodes,
 }
 
-#[derive(ValueEnum, Clone, Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum SortField {
-    /// Sort by filesystem name
-    Filesystem,
-    /// Sort by total size
+    Mount,
+    Device,
+    Fstype,
     Size,
-    /// Sort by used space
     Used,
-    /// Sort by available space
     Avail,
-    /// Sort by use percentage
     Percent,
-    /// Sort by mount point
-    Mounted,
-}
-
-pub fn parse() -> Cli {
-    Cli::parse()
 }

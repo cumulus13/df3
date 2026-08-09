@@ -1,0 +1,60 @@
+# Example df3 config file.
+#
+# Copy this to one of the locations df3 searches by default (or point
+# --config / $DF3_CONFIG at it directly):
+#   Linux/Android : ~/.config/df3/config.toml
+#   macOS         : ~/Library/Application Support/df3/config.toml
+#   Windows       : %APPDATA%\df3\config.toml
+#   any platform  : ./df3.toml (current directory)
+#
+# CLI flags always take precedence over anything in here.
+
+[colors]
+# Usage-percentage gradient stops, "PERCENT=#RRGGBB". Interpolated smoothly
+# between stops; anything outside the range clamps to the nearest end.
+thresholds = ["50=#00FFFF", "80=#F1C40F", "92=#E74C3C", "98=#FF00FF"]
+# Table header / border color.
+header_color = "#00AFFF"
+
+[emoji]
+enabled = true
+
+# Override the icon for any category. Unlisted categories keep their
+# built-in default. Categories: root, home, boot, network, optical,
+# tmpfs, overlay, removable, loop, default.
+[emoji.icons]
+root = "🐧"
+network = "☁️"
+removable = "💽"
+
+# Override the Use% severity glyph. Categories: ok, low, warn, high, critical.
+[emoji.severity]
+critical = "💀"
+
+[display]
+bar_width = 24
+# no_bar = true
+# no_color = true
+
+# ---------------------------------------------------------------------
+# Per-platform overrides: merged on top of the sections above, only when
+# df3 is actually running on that OS. Valid keys: linux, android, macos,
+# ios, windows, freebsd, openbsd, netbsd, dragonfly.
+# ---------------------------------------------------------------------
+
+[platform.android]
+[platform.android.emoji.icons]
+root = "🤖"
+[platform.android.colors]
+# Phones fill up fast — warn earlier.
+thresholds = ["40=#00FF00", "70=#FFFF00", "90=#FF0000"]
+
+[platform.windows]
+[platform.windows.colors]
+header_color = "#0078D4" # Windows blue
+[platform.windows.emoji.icons]
+root = "🪟"
+
+[platform.macos]
+[platform.macos.emoji.icons]
+root = "🍎"
